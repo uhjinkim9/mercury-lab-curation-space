@@ -1,0 +1,2 @@
+import { randomBytes, pbkdf2Sync } from 'node:crypto';
+const password=process.env.ADMIN_PASSWORD;if(!password||password.length<12){console.error('ADMIN_PASSWORD 환경변수에 12자 이상의 비밀번호를 넣어 실행하세요.');process.exit(1)}const salt=randomBytes(16);const rounds=210000;const encode=b=>Buffer.from(b).toString('base64url');console.log(`pbkdf2$${rounds}$${encode(salt)}$${encode(pbkdf2Sync(password,salt,rounds,32,'sha256'))}`);
