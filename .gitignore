@@ -1,5 +1,6 @@
-# dependencies
-/node_modules
+# Dependencies and package-manager state
+**/node_modules/
+/.pnpm-store/
 /.pnp
 .pnp.*
 .yarn/*
@@ -8,24 +9,24 @@
 !.yarn/releases
 !.yarn/versions
 
-# tests and coverage
-/coverage
-
-# Next.js and build output
-/.next/
-/out/
-/dist/
+# Test, cache, and build output
+**/coverage/
+**/.next/
+**/out/
+**/dist/
+**/.turbo/
 *.tsbuildinfo
 next-env.d.ts
 
-# environment and secrets
-.env
-.env.*
-!.env.example
-!.env.*.example
+# Environment variables and secrets
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
 *.local
 
-# Docker overrides containing environment-specific values
+# Docker: commit app Dockerfiles, ignore machine/production overrides
+!apps/*/Dockerfile
 compose.override.yaml
 compose.prod.yaml
 docker-compose.override.yml
@@ -41,7 +42,7 @@ docker-compose.prod.yml
 **/*.sealed-secret.yaml
 **/*.sealed-secret.yml
 
-# certificates and private keys
+# Certificates and private keys
 *.pem
 *.key
 *.p12
@@ -49,27 +50,27 @@ docker-compose.prod.yml
 *.crt
 *.cer
 
-# local databases and uploads
+# Local databases and uploads
 *.sqlite
 *.sqlite3
-/uploads/
+**/uploads/
 
-# logs
+# Logs
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# editor and OS files
+# Editors and operating systems
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 
-# deployment and generated files
-.vercel/
-.vinext/
-.wrangler/
+# Deployment and generated files
+**/.vercel/
+**/.vinext/
+**/.wrangler/
 /outputs/
 /work/

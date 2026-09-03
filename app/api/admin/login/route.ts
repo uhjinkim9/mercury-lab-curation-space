@@ -1,3 +1,0 @@
-import { NextResponse } from 'next/server';
-import { createAdminSession, verifyPassword } from '@/app/lib/admin-auth';
-export async function POST(request:Request){const form=await request.formData();const email=String(form.get('email')??'').trim().toLowerCase();const password=String(form.get('password')??'');const allowed=process.env.ADMIN_EMAIL?.trim().toLowerCase();if(!allowed||email!==allowed||!(await verifyPassword(password)))return NextResponse.redirect(new URL('/admin/login?error=invalid',request.url),303);await createAdminSession(email);return NextResponse.redirect(new URL('/admin',request.url),303);}

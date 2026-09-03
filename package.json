@@ -1,56 +1,13 @@
 {
-  "name": "sites-project",
-  "version": "0.1.0",
-  "private": true,
-  "engines": {
-    "node": ">=22.13.0"
-  },
+  "name": "mercury-lab-curation-space", "version": "0.1.0", "private": true,
+  "engines": { "node": ">=22.13.0" }, "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "oxlint",
-    "format": "oxfmt",
-    "db:sync": "tsx scripts/sync-schema.ts",
-    "db:migrate": "tsx scripts/migrate.ts",
-    "db:revert": "tsx scripts/revert-migration.ts"
+    "dev": "concurrently -n WEB,API -c blue,cyan \"pnpm --filter @mercury/web dev\" \"pnpm --filter @mercury/api dev\"",
+    "dev:web": "pnpm --filter @mercury/web dev", "dev:api": "pnpm --filter @mercury/api dev",
+    "build": "pnpm --filter @mercury/web build && pnpm --filter @mercury/api build",
+    "build:web": "pnpm --filter @mercury/web build", "build:api": "pnpm --filter @mercury/api build",
+    "start:web": "pnpm --filter @mercury/web start", "start:api": "pnpm --filter @mercury/api start",
+    "db:sync": "pnpm --filter @mercury/api db:sync", "db:migrate": "pnpm --filter @mercury/api db:migrate", "db:revert": "pnpm --filter @mercury/api db:revert"
   },
-  "dependencies": {
-    "@base-ui/react": "1.7.0",
-    "@shadcn/react": "0.3.0",
-    "class-variance-authority": "0.7.1",
-    "clsx": "2.1.1",
-    "cmdk": "1.1.1",
-    "date-fns": "4.1.0",
-    "embla-carousel-react": "8.5.2",
-    "input-otp": "1.4.2",
-    "lucide-react": "1.31.0",
-    "next": "16.3.4",
-    "pg": "^8.23.0",
-    "react": "19.2.6",
-    "react-day-picker": "9.8.1",
-    "react-dom": "19.2.6",
-    "react-resizable-panels": "4.5.8",
-    "react-server-dom-webpack": "19.2.6",
-    "recharts": "3.8.0",
-    "reflect-metadata": "^0.2.2",
-    "shadcn": "4.18.0",
-    "tailwind-merge": "3.6.0",
-    "tw-animate-css": "1.4.0",
-    "typeorm": "^1.1.0",
-    "zod": "^4.5.4"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "4.2.1",
-    "@types/node": "22.19.19",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "oxfmt": "0.61.0",
-    "oxlint": "1.76.0",
-    "oxlint-tsgolint": "7.0.2001",
-    "tailwindcss": "4.2.1",
-    "tsx": "^4.23.13",
-    "typescript": "5.9.3"
-  },
-  "type": "module"
+  "devDependencies": { "concurrently": "^10.0.5" }
 }
