@@ -1,4 +1,5 @@
-name: CI - Build and Push Images
+name: CI - Build, Push, Update GitOps
+
 on:
   push:
     branches: [main]
@@ -6,11 +7,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
 concurrency:
   group: mercury-lab-curation-space-${{ github.ref }}
   cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
+  GITOPS_REPOSITORY: uhjinkim9/helm-chart
+  CHART_PATH: charts/namespace-mercury-lab-curation-space/mercury-lab-curation-space
+
 jobs:
   build-and-push:
     name: Build & Push Web/API
@@ -18,11 +24,14 @@ jobs:
     permissions:
       contents: read
       packages: write
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -30,6 +39,7 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Extract Web image metadata
         id: meta-web
         uses: docker/metadata-action@v5
@@ -40,6 +50,7 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+
       - name: Build and push Web image
         uses: docker/build-push-action@v6
         with:
@@ -50,6 +61,7 @@ jobs:
           labels: ${{ steps.meta-web.outputs.labels }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
+
       - name: Extract API image metadata
         id: meta-api
         uses: docker/metadata-action@v5
@@ -60,6 +72,7 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+
       - name: Build and push API image
         uses: docker/build-push-action@v6
         with:
@@ -70,3 +83,88 @@ jobs:
           labels: ${{ steps.meta-api.outputs.labels }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
+
+  update-gitops:
+    name: Update Helm image tags
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Install yq
+        run: |
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.45.4/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+
+      - name: Update API and Web image tags
+        env:
+          IMAGE_TAG: build-${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          VALUES_FILE="${CHART_PATH}/values.yaml"
+
+          test -f "${VALUES_FILE}"
+          yq -e '.api.image.tag != null' "${VALUES_FILE}" >/dev/null
+          yq -e '.web.image.tag != null' "${VALUES_FILE}" >/dev/null
+
+          yq -i '.api.image.tag = strenv(IMAGE_TAG)' "${VALUES_FILE}"
+          yq -i '.web.image.tag = strenv(IMAGE_TAG)' "${VALUES_FILE}"
+
+          test "$(yq -r '.api.image.tag' "${VALUES_FILE}")" = "${IMAGE_TAG}"
+          test "$(yq -r '.web.image.tag' "${VALUES_FILE}")" = "${IMAGE_TAG}"
+
+      - name: Commit and push Helm values
+        env:
+          IMAGE_TAG: build-${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          VALUES_FILE="${CHART_PATH}/values.yaml"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${VALUES_FILE}"
+
+          if git diff --cached --quiet; then
+            echo "Helm values already uses ${IMAGE_TAG}; no commit required."
+            exit 0
+          fi
+
+          git commit -m "ci: deploy mercury-lab-curation-space ${IMAGE_TAG} [skip ci]"
+          git push origin main
+
+  notify:
+    name: Discord notification
+    if: always() && github.event_name != 'pull_request'
+    needs: [build-and-push, update-gitops]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Notify success
+        if: needs.build-and-push.result == 'success' && needs.update-gitops.result != 'failure' && needs.update-gitops.result != 'cancelled'
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          status: success
+          title: "✅ CI/CD 성공: mercury-lab-curation-space"
+          description: "Web/API 이미지 빌드가 완료되었고, 필요한 경우 GitOps 배포 태그가 갱신되었습니다."
+          color: 0x57F287
+
+      - name: Notify failure
+        if: needs.build-and-push.result == 'failure' || needs.build-and-push.result == 'cancelled' || needs.update-gitops.result == 'failure' || needs.update-gitops.result == 'cancelled'
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          status: failure
+          title: "❌ CI/CD 실패: mercury-lab-curation-space"
+          description: "로그: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          color: 0xED4245
