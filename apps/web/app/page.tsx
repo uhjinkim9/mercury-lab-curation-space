@@ -16,16 +16,18 @@ const experiments = [
     description:
       "매일의 배변과 생활 습관을 기록하고, 나만의 장 건강 패턴을 발견하는 건강 다이어리.",
     tags: ["Health Data", "Pattern Analysis", "Next.js"],
+    identity: "MERCURY ACCOUNT",
     accent: "blue",
   },
   {
     number: "02",
     status: "BUILDING · 핵심 엔진 완성",
-    title: "머큐리랩 가계부",
+    title: "공유 가계부",
     english: "Household Budget",
     description:
       "카드 결제일의 현금 흐름부터 가족 공동 관리, 식재료 유통기한까지 다루는 정교한 가계부.",
     tags: ["Cash Flow", "Household", "NestJS"],
+    identity: "MERCURY SSO",
     accent: "gray",
   },
 ];
@@ -126,18 +128,33 @@ export default function Home() {
         </div>
         <div className="home-experiment-list">
           {experiments.map((item) => (
-            <a href={item.number === "01" ? "/experiments/poo-diary" : "/experiments/household-budget"} className="home-experiment-row" key={item.number}>
+            <a
+              href={
+                item.number === "01"
+                  ? "/experiments/poo-diary"
+                  : "/experiments/household-budget"
+              }
+              className="home-experiment-row"
+              key={item.number}
+            >
               <span className="home-experiment-number">EXP. {item.number}</span>
               <div>
                 <h3>{item.title}</h3>
                 <p>{item.english}</p>
+                <span className="home-experiment-identity">{item.identity}</span>
               </div>
-              <span className="home-experiment-status"><i />{item.status}</span>
+              <span className="home-experiment-status">
+                <i />
+                {item.status}
+              </span>
               <ArrowUpRight size={20} />
             </a>
           ))}
         </div>
-        <a className="all-experiments-link" href="/experiments">모든 실험 자세히 보기 <ArrowUpRight size={16}/></a>      </section>
+        <a className="all-experiments-link" href="/experiments">
+          모든 실험 자세히 보기 <ArrowUpRight size={16} />
+        </a>{" "}
+      </section>
       <section className="playground" id="playground">
         <div>
           <p className="section-label light">03 — TECH PLAYGROUND</p>
@@ -151,7 +168,9 @@ export default function Home() {
           <FlaskConical size={28} strokeWidth={1.4} />
           <p>
             미세한 제어감과 기술적 완성도를 즐기며, 모노레포 위에서
-            프론트엔드부터 백엔드까지 자유롭게 구현합니다.
+            프론트엔드부터 백엔드까지 자유롭게 구현합니다. Keycloak 기반
+            OIDC Authorization Code + PKCE 인증으로 Mercury 서비스의 계정을
+            통합하고, 각 서비스의 세션과 도메인 권한은 독립적으로 유지합니다.
           </p>
           <div className="tech-list">
             <span>Next.js</span>
@@ -160,6 +179,9 @@ export default function Home() {
             <span>PostgreSQL</span>
             <span>TypeORM</span>
             <span>TanStack Query</span>
+            <span>Keycloak</span>
+            <span>OpenID Connect</span>
+            <span>PKCE</span>
           </div>
         </div>
       </section>
@@ -177,7 +199,3 @@ export default function Home() {
     </main>
   );
 }
-
-
-
-
