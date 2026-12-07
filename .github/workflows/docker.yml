@@ -15,7 +15,7 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   GITOPS_REPOSITORY: uhjinkim9/helm-chart
-  CHART_PATH: charts/namespace-mercury-lab-curation-space/mercury-lab-curation-space
+  CHART_PATH: charts/mercury-lab-curation-space
 
 jobs:
   build-and-push:
@@ -86,7 +86,7 @@ jobs:
 
   update-gitops:
     name: Update Helm image tags
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build-and-push
     runs-on: ubuntu-latest
     permissions:
@@ -112,12 +112,14 @@ jobs:
           set -euo pipefail
           VALUES_FILE="${CHART_PATH}/values.yaml"
 
-          test -f "${VALUES_FILE}"
+          if [[ ! -f "${VALUES_FILE}" ]]; then
+            echo "::error file=${VALUES_FILE}::Merge the Mercury Lab dashboard chart into GitOps main before deploying."
+            exit 1
+          fi
           yq -e '.api.image.tag != null' "${VALUES_FILE}" >/dev/null
           yq -e '.web.image.tag != null' "${VALUES_FILE}" >/dev/null
 
-          yq -i '.api.image.tag = strenv(IMAGE_TAG)' "${VALUES_FILE}"
-          yq -i '.web.image.tag = strenv(IMAGE_TAG)' "${VALUES_FILE}"
+          yq -i '.api.image.tag = strenv(IMAGE_TAG) | .web.image.tag = strenv(IMAGE_TAG)' "${VALUES_FILE}"
 
           test "$(yq -r '.api.image.tag' "${VALUES_FILE}")" = "${IMAGE_TAG}"
           test "$(yq -r '.web.image.tag' "${VALUES_FILE}")" = "${IMAGE_TAG}"

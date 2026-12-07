@@ -1,0 +1,54 @@
+.navigation.navigation {
+  display: flex;
+  margin-top: 2rem;
+  gap: 1.25rem;
+}
+
+.navigation section > p {
+  margin: 0 0 0.5rem;
+  color: #dce4e7;
+  font-size: 0.875rem;
+}
+
+.metrics {
+  margin-top: 2rem;
+  color: #475963;
+  line-height: 1.6;
+}
+
+.metrics dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem 1rem;
+  max-width: 30rem;
+  margin: 1.5rem 0;
+  padding: 1rem;
+  background: white;
+  border: 1px solid #ccd4d7;
+}
+
+.metrics dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  font-size: 0.875rem;
+}
+
+.table caption {
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 0.75rem;
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid #d5dcde;
+  padding: 0.75rem;
+  text-align: left;
+}
