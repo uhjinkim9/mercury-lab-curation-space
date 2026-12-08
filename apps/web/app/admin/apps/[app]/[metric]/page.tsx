@@ -65,7 +65,10 @@ export default async function AppMetricsPage({
   searchParams: Promise<{ after?: string | string[]; date?: string | string[] }>;
 }) {
   const { app, metric } = await params;
-  const selectedApp = apps.find((entry) => entry.id === app);
+  const identityKeyPage = app === "identity" && metric === "key";
+  const selectedApp = identityKeyPage
+    ? { name: "Mercury Identity", activity: "" }
+    : apps.find((entry) => entry.id === app);
   const selectedMetric = metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
   const admin = await requireAdmin();
@@ -84,6 +87,12 @@ export default async function AppMetricsPage({
       <aside className="admin-sidebar">
         <Link className="admin-brand" href="/admin">MERCURY LAB 운영 통계</Link>
         <nav className={`admin-nav ${styles.navigation}`} aria-label="앱별 운영 통계">
+          <section>
+            <p>Mercury Identity</p>
+            <Link href="/admin/apps/identity/key" className={identityKeyPage ? "active" : undefined} aria-current={identityKeyPage ? "page" : undefined}>
+              계정 조회 API 키
+            </Link>
+          </section>
           {apps.map((entry) => (
             <section key={entry.id}>
               <p>{entry.name}</p>
@@ -106,13 +115,18 @@ export default async function AppMetricsPage({
       </aside>
       <section className="admin-content">
         <header className="admin-header">
-          <div><p>{selectedApp.name}</p><h1>{activityDate ? "일별 활성 사용자 ID" : selectedMetric.name}</h1></div>
+          <div><p>{selectedApp.name}</p><h1>{identityKeyPage ? "계정 조회 API 키" : activityDate ? "일별 활성 사용자 ID" : selectedMetric.name}</h1></div>
           <div className="private-badge">
             {admin.email}
             <form action="/api/admin/logout" method="post"><button>로그아웃</button></form>
           </div>
         </header>
-        {metric === "key" ? (
+        {identityKeyPage ? (
+          <div className={styles.metrics}>
+            <p>활성 사용자 ID를 이메일에 매칭하는 Identity 조회 전용 키입니다.</p>
+            <IssueKey app="identity" secretName="mercury-lab-identity-secret" secretKey="MERCURY_CURATION_IDENTITY_LOOKUP_API_KEY" />
+          </div>
+        ) : metric === "key" ? (
           <div className={styles.metrics}><IssueKey app={app} secretName={`${app}-monitoring`} /></div>
         ) : data ? (
           <section className={styles.metrics}>
@@ -126,7 +140,7 @@ export default async function AppMetricsPage({
               <caption>일별 사용자 지표</caption>
               <thead><tr><th scope="col">날짜</th><th scope="col">신규 사용자</th><th scope="col">활성 사용자</th></tr></thead>
               <tbody>
-                {data.daily.map((day) => (
+                {data.daily.toSorted((a, b) => b.date.localeCompare(a.date)).map((day) => (
                   <tr key={day.date}>
                     <th scope="row">
                       {app === "poo-diary" ? (

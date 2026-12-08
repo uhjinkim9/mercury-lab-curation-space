@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 
-export default function IssueKey({ app, secretName }: { app: string; secretName: string }) {
+export default function IssueKey({
+  app,
+  secretName,
+  secretKey = "MERCURY_CURATION_MONITORING_API_KEY",
+}: { app: string; secretName: string; secretKey?: string }) {
   const [key, setKey] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
@@ -29,7 +33,7 @@ export default function IssueKey({ app, secretName }: { app: string; secretName:
 
   return (
     <section>
-      <p><code>{secretName}</code> Secret의 <code>MERCURY_CURATION_MONITORING_API_KEY</code>에 발급한 키를 등록하세요.</p>
+      <p><code>{secretName}</code> Secret의 <code>{secretKey}</code>에 발급한 키를 등록하세요.</p>
       <button type="button" disabled={pending} onClick={issue}>{pending ? "발급 중…" : "앱 API 키 발급 / 교체"}</button>
       {key && (
         <p>

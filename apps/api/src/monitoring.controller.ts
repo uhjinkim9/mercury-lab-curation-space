@@ -46,7 +46,7 @@ export class MonitoringController {
   ) {
     if (!(await this.auth.getAdmin(request))) throw new UnauthorizedException();
     if (action !== "issue-monitoring-key") throw new BadRequestException();
-    assertApp(app);
+    if (app !== "identity") assertApp(app);
     const key = randomBytes(192).toString("base64url");
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
