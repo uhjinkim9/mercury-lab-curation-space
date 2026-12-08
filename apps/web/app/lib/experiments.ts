@@ -51,7 +51,7 @@ export const experiments: Experiment[] = [
     slug: "household-budget",
     number: "02",
     status: "BUILDING · 핵심 엔진 완성",
-    title: "공유 가계부",
+    title: "씀씀이표",
     english: "Mercury Lab Household Budget",
     tagline:
       "가족 공동 관리부터 카드 결제일 현금 흐름, 식재료 유통기한까지 다루는 가계부",

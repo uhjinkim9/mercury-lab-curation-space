@@ -22,7 +22,7 @@ const experiments = [
   {
     number: "02",
     status: "BUILDING · 핵심 엔진 완성",
-    title: "공유 가계부",
+    title: "씀씀이표",
     english: "Household Budget",
     description:
       "카드 결제일의 현금 흐름부터 가족 공동 관리, 식재료 유통기한까지 다루는 정교한 가계부.",

@@ -5,13 +5,13 @@ export const metadata: Metadata = {
   metadataBase: new URL(origin),
   title: "Mercury Lab | 아이디어와 기술을 실험하는 개인 큐레이션 공간",
   description:
-    "푸다이어리, 공유 가계부 등 일상의 호기심을 직접 작동하는 기술로 실험하고 가치 있는 결과물을 모아 소개하는 머큐리랩입니다.",
+    "푸다이어리, 씀씀이표 등 일상의 호기심을 직접 작동하는 기술로 실험하고 가치 있는 결과물을 모아 소개하는 머큐리랩입니다.",
   keywords: [
     "머큐리랩",
     "Mercury Lab",
     "개인 프로젝트",
     "푸다이어리",
-    "공유 가계부",
+    "씀씀이표",
     "Next.js",
     "개발 포트폴리오",
   ],

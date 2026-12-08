@@ -161,7 +161,17 @@ export const AuditLog = new EntitySchema({
   },
   indices: [{ name: "idx_audit_logs_created_at", columns: ["createdAt"] }],
 });
+export const MonitoringAppKey = new EntitySchema({
+  name: "MonitoringAppKey",
+  tableName: "monitoring_app_keys",
+  columns: {
+    app: { type: String, primary: true },
+    ciphertext: { type: "text" },
+  },
+});
+
 export const entities = [
+  MonitoringAppKey,
   AdminUser,
   AdminSession,
   SeoSetting,
