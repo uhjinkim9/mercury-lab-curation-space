@@ -47,6 +47,20 @@ const accountsSchema = z.object({
   emails: z.array(z.object({ id: z.string(), email: z.string() })).default([]),
   emailLookupUnavailable: z.boolean().default(true),
 });
+const accessSchema = z.object({
+  logs: z.array(z.object({
+    id: z.string(),
+    mercuryUserId: z.string().nullable(),
+    eventType: z.enum(["login", "access", "LOGIN", "APP_OPEN"]),
+    createdAt: z.iso.datetime(),
+  })),
+  nextCursor: z.string().nullable(),
+});
+const accessTime = new Intl.DateTimeFormat("ko-KR", {
+  dateStyle: "medium",
+  timeStyle: "medium",
+  timeZone: "Asia/Seoul",
+});
 
 async function loadMetrics<T>(
   app: string,
@@ -111,6 +125,9 @@ export default async function AppMetricsPage({
         })
       : null;
   const data = usage?.status === "ready" ? usage.metrics : undefined;
+  const access = metric === "access"
+    ? await loadMetrics(app, metric, accessSchema, { after: typeof after === "string" ? after : undefined })
+    : null;
 
   return (
     <main className="admin-shell">
@@ -235,6 +252,28 @@ export default async function AppMetricsPage({
               </tbody>
             </table>
           </section>
+        ) : access?.metrics ? (
+          <section className={styles.metrics}>
+            {access.metrics.logs.length ? (
+              <table className={styles.table}>
+                <caption>최근 접속 기록 · 한국 시간(KST)</caption>
+                <thead><tr><th scope="col">시각</th><th scope="col">이벤트</th><th scope="col">통합 계정 ID</th></tr></thead>
+                <tbody>
+                  {access.metrics.logs.map((log) => (
+                    <tr key={log.id}>
+                      <td>{accessTime.format(new Date(log.createdAt))}</td>
+                      <td>{log.eventType.toLowerCase() === "login" ? "로그인" : "앱 접속"}</td>
+                      <td style={{ overflowWrap: "anywhere" }}>{log.mercuryUserId ?? "연결된 계정 없음"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p>표시할 접속 기록이 없습니다.</p>}
+            {typeof after === "string" && <Link href={`/admin/apps/${app}/access`}>첫 페이지 </Link>}
+            {access.metrics.nextCursor && (
+              <Link href={{ pathname: `/admin/apps/${app}/access`, query: { after: access.metrics.nextCursor } }}>다음 페이지 →</Link>
+            )}
+          </section>
         ) : accounts?.metrics ? (
           <section className={styles.metrics}>
             {activityDate ? (
@@ -297,13 +336,11 @@ export default async function AppMetricsPage({
           </section>
         ) : (
           <p className={styles.metrics}>
-            {(usage ?? accounts)?.status === "unconfigured"
+            {(usage ?? accounts ?? access)?.status === "unconfigured"
               ? `${selectedApp.name} API 주소와 조회 키를 설정하면 데이터가 표시됩니다.`
-              : usage || accounts
+              : usage || accounts || access
                 ? `${selectedApp.name} 데이터를 불러오지 못했습니다. 서비스 상태와 연결 설정을 확인해 주세요.`
-                : app === "poo-diary"
-                  ? "푸다이어리는 현재 로그인·접속 이력 조회 API를 제공하지 않습니다. 세션에 저장된 마지막 사용 시각은 접속 이력으로 표시하지 않습니다."
-                  : "접속 이력 API가 연결되면 여기에 표시됩니다."}
+                : null}
           </p>
         )}
       </section>

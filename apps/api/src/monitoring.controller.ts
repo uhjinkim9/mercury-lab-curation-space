@@ -117,10 +117,11 @@ export class MonitoringController {
   ) {
     if (!(await this.auth.getAdmin(request))) throw new UnauthorizedException();
     assertApp(app);
-    if (metric !== "activity" && metric !== "accounts") throw new NotFoundException();
+    if (!["activity", "accounts", "access"].includes(metric)) throw new NotFoundException();
 
     const development = process.env.NODE_ENV !== "production";
     const accounts = metric === "accounts";
+    const access = metric === "access";
     if (
       date !== undefined &&
       (!accounts ||
@@ -133,7 +134,7 @@ export class MonitoringController {
     const key = await this.appKey(app);
     const origin =
       app === "poo-diary"
-        ? (accounts
+        ? (accounts || access
             ? process.env.POO_DIARY_ACCOUNTS_API_URL
             : process.env.POO_DIARY_MONITORING_API_URL) ||
           (development ? "http://localhost:3101" : "")
@@ -147,12 +148,12 @@ export class MonitoringController {
         throw new Error();
       url.pathname =
         url.pathname.replace(/\/$/, "") +
-        (accounts ? "/monitoring/v1/accounts" : "/monitoring/v1/usage");
+        (access ? "/monitoring/v1/access-logs" : accounts ? "/monitoring/v1/accounts" : "/monitoring/v1/usage");
       url.search = "";
-      if (accounts && typeof after === "string")
+      if ((accounts || access) && typeof after === "string")
         url.searchParams.set("after", after);
       if (date) url.searchParams.set("date", date);
-      if (!accounts) url.searchParams.set("days", "30");
+      if (metric === "activity") url.searchParams.set("days", "30");
       const response = await fetch(url, {
         headers: {
           "X-Mercury-Curation-Key": key,
