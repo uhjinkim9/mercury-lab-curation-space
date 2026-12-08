@@ -77,6 +77,36 @@ export class MonitoringController {
     }
   }
 
+  private async accountEmails(ids: string[]) {
+    if (!ids.length) return { emails: [], emailLookupUnavailable: false };
+    try {
+      const origin = process.env.MERCURY_IDENTITY_API_URL;
+      if (!origin) throw new Error();
+      const key = await this.appKey("identity");
+      if (!key) throw new Error();
+      const url = new URL("/v1/users/lookup", origin);
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mercury-Identity-Lookup-Key": key },
+        body: JSON.stringify({ subjects: ids }),
+        redirect: "error",
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) throw new Error();
+      const rows: unknown = await response.json();
+      if (!Array.isArray(rows)) throw new Error();
+      const allowed = new Set(ids);
+      return {
+        emails: rows.flatMap((row) => typeof row?.id === "string" && allowed.has(row.id) && typeof row.email === "string"
+          ? [{ id: row.id, email: row.email }]
+          : []),
+        emailLookupUnavailable: false,
+      };
+    } catch {
+      return { emails: [], emailLookupUnavailable: true };
+    }
+  }
+
   @Get(":app/:metric")
   async metrics(
     @Req() request: Request,
@@ -132,7 +162,15 @@ export class MonitoringController {
         signal: AbortSignal.timeout(5000),
       });
       if (!response.ok) throw new Error();
-      return { status: "ready", metrics: await response.json() };
+      const metrics = await response.json();
+      if (!accounts) return { status: "ready", metrics };
+      if (typeof metrics !== "object" || metrics === null || !("ids" in metrics) ||
+          !Array.isArray(metrics.ids) || metrics.ids.length > 50 ||
+          !metrics.ids.every((id: unknown) => typeof id === "string")) throw new Error();
+      return {
+        status: "ready",
+        metrics: { ...metrics, ...await this.accountEmails(metrics.ids) },
+      };
     } catch {
       throw new BadGatewayException("App monitoring data unavailable");
     }
