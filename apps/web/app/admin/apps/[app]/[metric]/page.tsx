@@ -48,12 +48,16 @@ const accountsSchema = z.object({
   emailLookupUnavailable: z.boolean().default(true),
 });
 const accessSchema = z.object({
-  logs: z.array(z.object({
-    id: z.string(),
-    mercuryUserId: z.string().nullable(),
-    eventType: z.enum(["login", "access", "LOGIN", "APP_OPEN"]),
-    createdAt: z.iso.datetime(),
-  })),
+  emails: accountsSchema.shape.emails,
+  emailLookupUnavailable: accountsSchema.shape.emailLookupUnavailable,
+  logs: z.array(
+    z.object({
+      id: z.string(),
+      mercuryUserId: z.string().nullable(),
+      eventType: z.enum(["login", "access", "LOGIN", "APP_OPEN"]),
+      createdAt: z.iso.datetime(),
+    }),
+  ),
   nextCursor: z.string().nullable(),
 });
 const accessTime = new Intl.DateTimeFormat("ko-KR", {
@@ -110,9 +114,7 @@ export default async function AppMetricsPage({
   const admin = await requireAdmin();
   const { after, date } = await searchParams;
   const activityDate =
-    metric === "accounts" && typeof date === "string"
-      ? date
-      : undefined;
+    metric === "accounts" && typeof date === "string" ? date : undefined;
   const usage =
     metric === "activity"
       ? await loadMetrics<Usage>(app, metric, usageSchema)
@@ -125,9 +127,15 @@ export default async function AppMetricsPage({
         })
       : null;
   const data = usage?.status === "ready" ? usage.metrics : undefined;
-  const access = metric === "access"
-    ? await loadMetrics(app, metric, accessSchema, { after: typeof after === "string" ? after : undefined })
-    : null;
+  const access =
+    metric === "access"
+      ? await loadMetrics(app, metric, accessSchema, {
+          after: typeof after === "string" ? after : undefined,
+        })
+      : null;
+  const accessEmails = new Map(
+    access?.metrics?.emails.map(({ id, email }) => [id, email]),
+  );
 
   return (
     <main className="admin-shell">
@@ -254,24 +262,54 @@ export default async function AppMetricsPage({
           </section>
         ) : access?.metrics ? (
           <section className={styles.metrics}>
+            {access.metrics.emailLookupUnavailable &&
+              access.metrics.logs.some((log) => log.mercuryUserId) && (
+                <p role="status">Identity에서 이메일을 불러오지 못했습니다.</p>
+              )}
             {access.metrics.logs.length ? (
               <table className={styles.table}>
                 <caption>최근 접속 기록 · 한국 시간(KST)</caption>
-                <thead><tr><th scope="col">시각</th><th scope="col">이벤트</th><th scope="col">통합 계정 ID</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th scope="col">시각</th>
+                    <th scope="col">이벤트</th>
+                    <th scope="col">통합 계정 이메일</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {access.metrics.logs.map((log) => (
                     <tr key={log.id}>
                       <td>{accessTime.format(new Date(log.createdAt))}</td>
-                      <td>{log.eventType.toLowerCase() === "login" ? "로그인" : "앱 접속"}</td>
-                      <td style={{ overflowWrap: "anywhere" }}>{log.mercuryUserId ?? "연결된 계정 없음"}</td>
+                      <td>
+                        {log.eventType.toLowerCase() === "login"
+                          ? "로그인"
+                          : "앱 접속"}
+                      </td>
+                      <td style={{ overflowWrap: "anywhere" }}>
+                        {log.mercuryUserId
+                          ? (accessEmails.get(log.mercuryUserId) ??
+                            "이메일 미확인")
+                          : "연결된 계정 없음"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            ) : <p>표시할 접속 기록이 없습니다.</p>}
-            {typeof after === "string" && <Link href={`/admin/apps/${app}/access`}>첫 페이지 </Link>}
+            ) : (
+              <p>표시할 접속 기록이 없습니다.</p>
+            )}
+            {typeof after === "string" && (
+              <Link href={`/admin/apps/${app}/access`}>첫 페이지 </Link>
+            )}
             {access.metrics.nextCursor && (
-              <Link href={{ pathname: `/admin/apps/${app}/access`, query: { after: access.metrics.nextCursor } }}>다음 페이지 →</Link>
+              <Link
+                href={{
+                  pathname: `/admin/apps/${app}/access`,
+                  query: { after: access.metrics.nextCursor },
+                }}
+              >
+                다음 페이지 →
+              </Link>
             )}
           </section>
         ) : accounts?.metrics ? (

@@ -141,7 +141,9 @@ export default function Home() {
               <div>
                 <h3>{item.title}</h3>
                 <p>{item.english}</p>
-                <span className="home-experiment-identity">{item.identity}</span>
+                <span className="home-experiment-identity">
+                  {item.identity}
+                </span>
               </div>
               <span className="home-experiment-status">
                 <i />
@@ -168,9 +170,9 @@ export default function Home() {
           <FlaskConical size={28} strokeWidth={1.4} />
           <p>
             미세한 제어감과 기술적 완성도를 즐기며, 모노레포 위에서
-            프론트엔드부터 백엔드까지 자유롭게 구현합니다. Keycloak 기반
-            OIDC Authorization Code + PKCE 인증으로 Mercury 서비스의 계정을
-            통합하고, 각 서비스의 세션과 도메인 권한은 독립적으로 유지합니다.
+            프론트엔드부터 백엔드까지 자유롭게 구현합니다. Keycloak 기반 OIDC
+            Authorization Code + PKCE 인증으로 Mercury 서비스의 계정을 통합하고,
+            각 서비스의 세션과 도메인 권한은 독립적으로 유지합니다.
           </p>
           <div className="tech-list">
             <span>Next.js</span>

@@ -21,12 +21,19 @@ import { DataSource } from "typeorm";
 import { AuthService } from "./auth/auth.service";
 
 function assertApp(app: string) {
-  if (app !== "poo-diary" && app !== "household-budget") throw new NotFoundException();
+  if (app !== "poo-diary" && app !== "household-budget")
+    throw new NotFoundException();
 }
 
 function encryptionKey() {
-  const key = Buffer.from(process.env.TRAFFIC_KEY_ENCRYPTION_SECRET ?? "", "base64");
-  if (key.length !== 32) throw new ServiceUnavailableException("Monitoring key encryption is not configured");
+  const key = Buffer.from(
+    process.env.TRAFFIC_KEY_ENCRYPTION_SECRET ?? "",
+    "base64",
+  );
+  if (key.length !== 32)
+    throw new ServiceUnavailableException(
+      "Monitoring key encryption is not configured",
+    );
   return key;
 }
 
@@ -51,7 +58,12 @@ export class MonitoringController {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
     cipher.setAAD(Buffer.from(app));
-    const ciphertext = Buffer.concat([iv, cipher.update(key, "utf8"), cipher.final(), cipher.getAuthTag()]);
+    const ciphertext = Buffer.concat([
+      iv,
+      cipher.update(key, "utf8"),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]);
     await this.db.query(
       `INSERT INTO monitoring_app_keys (app, ciphertext) VALUES ($1, $2)
        ON CONFLICT (app) DO UPDATE SET ciphertext = EXCLUDED.ciphertext`,
@@ -68,12 +80,21 @@ export class MonitoringController {
     if (!row) return process.env.NODE_ENV === "production" ? "" : "dev";
     const ciphertext = Buffer.from(row.ciphertext, "base64");
     try {
-      const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), ciphertext.subarray(0, 12));
+      const decipher = createDecipheriv(
+        "aes-256-gcm",
+        encryptionKey(),
+        ciphertext.subarray(0, 12),
+      );
       decipher.setAAD(Buffer.from(app));
       decipher.setAuthTag(ciphertext.subarray(-16));
-      return Buffer.concat([decipher.update(ciphertext.subarray(12, -16)), decipher.final()]).toString("utf8");
+      return Buffer.concat([
+        decipher.update(ciphertext.subarray(12, -16)),
+        decipher.final(),
+      ]).toString("utf8");
     } catch {
-      throw new ServiceUnavailableException("Monitoring key could not be decrypted");
+      throw new ServiceUnavailableException(
+        "Monitoring key could not be decrypted",
+      );
     }
   }
 
@@ -87,7 +108,10 @@ export class MonitoringController {
       const url = new URL("/v1/users/lookup", origin);
       const response = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Mercury-Identity-Lookup-Key": key },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Mercury-Identity-Lookup-Key": key,
+        },
         body: JSON.stringify({ subjects: ids }),
         redirect: "error",
         signal: AbortSignal.timeout(3000),
@@ -97,9 +121,13 @@ export class MonitoringController {
       if (!Array.isArray(rows)) throw new Error();
       const allowed = new Set(ids);
       return {
-        emails: rows.flatMap((row) => typeof row?.id === "string" && allowed.has(row.id) && typeof row.email === "string"
-          ? [{ id: row.id, email: row.email }]
-          : []),
+        emails: rows.flatMap((row) =>
+          typeof row?.id === "string" &&
+          allowed.has(row.id) &&
+          typeof row.email === "string"
+            ? [{ id: row.id, email: row.email }]
+            : [],
+        ),
         emailLookupUnavailable: false,
       };
     } catch {
@@ -117,7 +145,8 @@ export class MonitoringController {
   ) {
     if (!(await this.auth.getAdmin(request))) throw new UnauthorizedException();
     assertApp(app);
-    if (!["activity", "accounts", "access"].includes(metric)) throw new NotFoundException();
+    if (!["activity", "accounts", "access"].includes(metric))
+      throw new NotFoundException();
 
     const development = process.env.NODE_ENV !== "production";
     const accounts = metric === "accounts";
@@ -148,7 +177,11 @@ export class MonitoringController {
         throw new Error();
       url.pathname =
         url.pathname.replace(/\/$/, "") +
-        (access ? "/monitoring/v1/access-logs" : accounts ? "/monitoring/v1/accounts" : "/monitoring/v1/usage");
+        (access
+          ? "/monitoring/v1/access-logs"
+          : accounts
+            ? "/monitoring/v1/accounts"
+            : "/monitoring/v1/usage");
       url.search = "";
       if ((accounts || access) && typeof after === "string")
         url.searchParams.set("after", after);
@@ -163,16 +196,48 @@ export class MonitoringController {
       });
       if (!response.ok) throw new Error();
       const metrics = await response.json();
+      if (access) {
+        if (
+          !metrics ||
+          typeof metrics !== "object" ||
+          !("logs" in metrics) ||
+          !Array.isArray(metrics.logs) ||
+          metrics.logs.length > 50
+        ) {
+          throw new Error("Invalid access log response");
+        }
+        const ids = [
+          ...new Set<string>(
+            metrics.logs.flatMap((log) =>
+              typeof log?.mercuryUserId === "string" ? [log.mercuryUserId] : [],
+            ),
+          ),
+        ];
+        return {
+          status: "ready",
+          metrics: { ...metrics, ...(await this.accountEmails(ids)) },
+        };
+      }
       if (!accounts) return { status: "ready", metrics };
-      if (typeof metrics !== "object" || metrics === null || !("ids" in metrics) ||
-          !Array.isArray(metrics.ids) || metrics.ids.length > 50 ||
-          !metrics.ids.every((id: unknown) => typeof id === "string")) throw new Error();
-      if (app === "household-budget" && date && (!("date" in metrics) || metrics.date !== date)) {
+      if (
+        typeof metrics !== "object" ||
+        metrics === null ||
+        !("ids" in metrics) ||
+        !Array.isArray(metrics.ids) ||
+        metrics.ids.length > 50 ||
+        !metrics.ids.every((id: unknown) => typeof id === "string")
+      )
+        throw new Error();
+      if (
+        app === "household-budget" &&
+        date &&
+        (!("date" in metrics) || metrics.date !== date)
+      ) {
         throw new Error("Household Budget did not confirm the requested date");
       }
       return {
         status: "ready",
-        metrics: { ...metrics, ...await this.accountEmails(metrics.ids) },
+        metrics: { ...metrics, ...(await this.accountEmails(metrics.ids)) },
       };
     } catch {
       throw new BadGatewayException("App monitoring data unavailable");

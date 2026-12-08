@@ -45,7 +45,15 @@ export const experiments: Experiment[] = [
           "기존 디바이스 기반 기록을 Mercury 계정에 안전하게 연결해 기기를 변경해도 기록을 이어서 사용할 수 있습니다.",
       },
     ],
-    stack: ["Next.js", "React", "Keycloak", "OIDC · PKCE", "TanStack Query", "NestJS", "PostgreSQL"],
+    stack: [
+      "Next.js",
+      "React",
+      "Keycloak",
+      "OIDC · PKCE",
+      "TanStack Query",
+      "NestJS",
+      "PostgreSQL",
+    ],
   },
   {
     slug: "household-budget",
