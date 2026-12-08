@@ -96,7 +96,7 @@ export default async function AppMetricsPage({
   const admin = await requireAdmin();
   const { after, date } = await searchParams;
   const activityDate =
-    metric === "accounts" && app === "poo-diary" && typeof date === "string"
+    metric === "accounts" && typeof date === "string"
       ? date
       : undefined;
   const usage =
@@ -213,14 +213,14 @@ export default async function AppMetricsPage({
                   .map((day) => (
                     <tr key={day.date}>
                       <th scope="row">
-                        {app === "poo-diary" ? (
+                        {day.activeUsers > 0 ? (
                           <Link
                             href={{
                               pathname: `/admin/apps/${app}/accounts`,
                               query: { date: day.date },
                             }}
                             className="underline"
-                            aria-label={`${day.date} 활성 사용자 ID 보기`}
+                            aria-label={`${day.date} 활성 사용자 이메일 보기`}
                           >
                             {day.date}
                           </Link>

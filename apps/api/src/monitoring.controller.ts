@@ -124,7 +124,6 @@ export class MonitoringController {
     if (
       date !== undefined &&
       (!accounts ||
-        app !== "poo-diary" ||
         typeof date !== "string" ||
         !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(date) ||
         new Date(`${date}T00:00:00.000Z`).toJSON()?.slice(0, 10) !== date)
@@ -167,6 +166,9 @@ export class MonitoringController {
       if (typeof metrics !== "object" || metrics === null || !("ids" in metrics) ||
           !Array.isArray(metrics.ids) || metrics.ids.length > 50 ||
           !metrics.ids.every((id: unknown) => typeof id === "string")) throw new Error();
+      if (app === "household-budget" && date && (!("date" in metrics) || metrics.date !== date)) {
+        throw new Error("Household Budget did not confirm the requested date");
+      }
       return {
         status: "ready",
         metrics: { ...metrics, ...await this.accountEmails(metrics.ids) },
