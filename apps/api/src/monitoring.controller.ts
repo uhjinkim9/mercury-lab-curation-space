@@ -145,12 +145,14 @@ export class MonitoringController {
   ) {
     if (!(await this.auth.getAdmin(request))) throw new UnauthorizedException();
     assertApp(app);
-    if (!["activity", "accounts", "access"].includes(metric))
+    if (!["activity", "accounts", "access", "inactive"].includes(metric))
       throw new NotFoundException();
 
     const development = process.env.NODE_ENV !== "production";
     const accounts = metric === "accounts";
     const access = metric === "access";
+    const inactive = metric === "inactive";
+    if (inactive && app !== "household-budget") throw new NotFoundException();
     if (
       date !== undefined &&
       (!accounts ||
@@ -177,13 +179,15 @@ export class MonitoringController {
         throw new Error();
       url.pathname =
         url.pathname.replace(/\/$/, "") +
-        (access
+        (inactive
+          ? "/monitoring/v1/inactive-accounts"
+          : access
           ? "/monitoring/v1/access-logs"
           : accounts
             ? "/monitoring/v1/accounts"
             : "/monitoring/v1/usage");
       url.search = "";
-      if ((accounts || access) && typeof after === "string")
+      if ((accounts || access || inactive) && typeof after === "string")
         url.searchParams.set("after", after);
       if (date) url.searchParams.set("date", date);
       if (metric === "activity") url.searchParams.set("days", "30");

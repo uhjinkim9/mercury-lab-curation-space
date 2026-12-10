@@ -30,6 +30,7 @@ const metrics = [
   { id: "access", name: "사용자 접속 기록" },
   { id: "activity", name: "사용자 활성도" },
   { id: "accounts", name: "가입한 통합 계정" },
+  { id: "inactive", name: "30일 이상 미접속" },
   { id: "key", name: "앱 API 키" },
 ];
 
@@ -58,6 +59,14 @@ const accessSchema = z.object({
       createdAt: z.iso.datetime(),
     }),
   ),
+  nextCursor: z.string().nullable(),
+});
+const inactiveSchema = z.object({
+  accounts: z.array(z.object({
+    email: z.string(),
+    lastAccessedAt: z.iso.datetime().nullable(),
+  })),
+  cutoff: z.iso.datetime(),
   nextCursor: z.string().nullable(),
 });
 const accessTime = new Intl.DateTimeFormat("ko-KR", {
@@ -111,8 +120,14 @@ export default async function AppMetricsPage({
     : apps.find((entry) => entry.id === app);
   const selectedMetric = metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
+  if (metric === "inactive" && app !== "household-budget") notFound();
   const admin = await requireAdmin();
   const { after, date } = await searchParams;
+  const inactive = metric === "inactive"
+    ? await loadMetrics(app, metric, inactiveSchema, {
+        after: typeof after === "string" ? after : undefined,
+      })
+    : null;
   const activityDate =
     metric === "accounts" && typeof date === "string" ? date : undefined;
   const usage =
@@ -160,7 +175,7 @@ export default async function AppMetricsPage({
           {apps.map((entry) => (
             <section key={entry.id}>
               <p>{entry.name}</p>
-              {metrics.map((item) => {
+              {metrics.filter((item) => item.id !== "inactive" || entry.id === "household-budget").map((item) => {
                 const active = entry.id === app && item.id === metric;
                 return (
                   <Link
@@ -259,6 +274,30 @@ export default async function AppMetricsPage({
                   ))}
               </tbody>
             </table>
+          </section>
+        ) : inactive?.metrics ? (
+          <section className={styles.metrics}>
+            <p>기준 시각 {accessTime.format(new Date(inactive.metrics.cutoff))} (KST). 접속 기록이 없는 계정은 통합 계정 연결일을 기준으로 집계합니다.</p>
+            {inactive.metrics.accounts.length ? (
+              <table className={styles.table}>
+                <caption>30일 이상 미접속 계정</caption>
+                <thead><tr><th scope="col">이메일</th><th scope="col">마지막 접속 (KST)</th></tr></thead>
+                <tbody>
+                  {inactive.metrics.accounts.map(({ email, lastAccessedAt }, index) => (
+                    <tr key={index}>
+                      <td style={{ overflowWrap: "anywhere" }}>{email}</td>
+                      <td>{lastAccessedAt ? accessTime.format(new Date(lastAccessedAt)) : "접속 기록 없음"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p>표시할 미접속 계정이 없습니다.</p>}
+            {typeof after === "string" && <Link href={`/admin/apps/${app}/inactive`}>첫 페이지 </Link>}
+            {inactive.metrics.nextCursor && (
+              <Link href={{ pathname: `/admin/apps/${app}/inactive`, query: { after: inactive.metrics.nextCursor } }}>
+                다음 페이지 →
+              </Link>
+            )}
           </section>
         ) : access?.metrics ? (
           <section className={styles.metrics}>
@@ -374,9 +413,9 @@ export default async function AppMetricsPage({
           </section>
         ) : (
           <p className={styles.metrics}>
-            {(usage ?? accounts ?? access)?.status === "unconfigured"
+            {(usage ?? accounts ?? access ?? inactive)?.status === "unconfigured"
               ? `${selectedApp.name} API 주소와 조회 키를 설정하면 데이터가 표시됩니다.`
-              : usage || accounts || access
+              : usage || accounts || access || inactive
                 ? `${selectedApp.name} 데이터를 불러오지 못했습니다. 서비스 상태와 연결 설정을 확인해 주세요.`
                 : null}
           </p>
