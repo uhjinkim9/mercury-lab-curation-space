@@ -1,6 +1,8 @@
 import {
   BadGatewayException,
   BadRequestException,
+  Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -125,7 +127,11 @@ export class MonitoringController {
           typeof row?.id === "string" &&
           allowed.has(row.id) &&
           typeof row.email === "string"
-            ? [{ id: row.id, email: row.email }]
+            ? [{
+                id: row.id,
+                email: row.email,
+                createdAt: typeof row.createdAt === "string" ? row.createdAt : undefined,
+              }]
             : [],
         ),
         emailLookupUnavailable: false,
@@ -133,6 +139,42 @@ export class MonitoringController {
     } catch {
       return { emails: [], emailLookupUnavailable: true };
     }
+  }
+
+  @Post("household-budget/inactive/delete")
+  @Header("Cache-Control", "no-store")
+  async deleteInactiveAccount(
+    @Req() request: Request,
+    @Headers("x-mercury-admin-action") action: string | undefined,
+    @Body() body: { id?: unknown; email?: unknown; confirmationEmail?: unknown },
+  ) {
+    if (!(await this.auth.getAdmin(request))) throw new UnauthorizedException();
+    const { id, email, confirmationEmail } = body ?? {};
+    if (action !== "delete-inactive-account" || typeof id !== "string" ||
+        typeof email !== "string" || !email || confirmationEmail !== email) {
+      throw new BadRequestException("Invalid account confirmation");
+    }
+    const key = process.env.HOUSEHOLD_BUDGET_ACCOUNT_DELETE_KEY?.trim();
+    const origin = process.env.HOUSEHOLD_BUDGET_MONITORING_API_URL ||
+      (process.env.NODE_ENV !== "production" ? "http://localhost:4000" : "");
+    if (!key || !origin) throw new ServiceUnavailableException("Account deletion is not configured");
+
+    let response: Response;
+    try {
+      const url = new URL(`${origin.replace(/\/$/, "")}/monitoring/v1/inactive-accounts/delete`);
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mercury-Account-Delete-Key": key },
+        body: JSON.stringify({ id, email, confirmationEmail }),
+        redirect: "error",
+        signal: AbortSignal.timeout(7000),
+      });
+    } catch {
+      throw new BadGatewayException("Deletion result unavailable");
+    }
+    if (response.status === 409) throw new ConflictException("Account is no longer eligible for deletion");
+    if (!response.ok) throw new BadGatewayException("Account deletion failed");
+    return { deleted: true };
   }
 
   @Get(":app/:metric")
@@ -152,7 +194,6 @@ export class MonitoringController {
     const accounts = metric === "accounts";
     const access = metric === "access";
     const inactive = metric === "inactive";
-    if (inactive && app !== "household-budget") throw new NotFoundException();
     if (
       date !== undefined &&
       (!accounts ||
@@ -165,7 +206,7 @@ export class MonitoringController {
     const key = await this.appKey(app);
     const origin =
       app === "poo-diary"
-        ? (accounts || access
+        ? (accounts || access || inactive
             ? process.env.POO_DIARY_ACCOUNTS_API_URL
             : process.env.POO_DIARY_MONITORING_API_URL) ||
           (development ? "http://localhost:3101" : "")
@@ -191,6 +232,7 @@ export class MonitoringController {
         url.searchParams.set("after", after);
       if (date) url.searchParams.set("date", date);
       if (metric === "activity") url.searchParams.set("days", "30");
+      if (inactive && app === "poo-diary") url.searchParams.set("days", "30");
       const response = await fetch(url, {
         headers: {
           "X-Mercury-Curation-Key": key,
@@ -200,6 +242,17 @@ export class MonitoringController {
       });
       if (!response.ok) throw new Error();
       const metrics = await response.json();
+      if (inactive && app === "poo-diary") {
+        if (!metrics || typeof metrics !== "object" || !("accounts" in metrics) ||
+            !Array.isArray(metrics.accounts) || metrics.accounts.length > 50 ||
+            !metrics.accounts.every((row) => typeof row?.id === "string")) {
+          throw new Error("Invalid inactive accounts response");
+        }
+        return {
+          status: "ready",
+          metrics: { ...metrics, ...await this.accountEmails(metrics.accounts.map(({ id }) => id)) },
+        };
+      }
       if (access) {
         if (
           !metrics ||

@@ -6,6 +6,7 @@ import { z } from "zod";
 import styles from "./monitoring.module.css";
 import { requireAdmin } from "@/app/lib/admin-auth";
 import IssueKey from "./issue-key";
+import DeleteInactiveAccount from "./delete-inactive-account";
 
 export const metadata: Metadata = {
   title: "Mercury Lab 운영 통계",
@@ -45,7 +46,11 @@ type Usage = z.infer<typeof usageSchema>;
 const accountsSchema = z.object({
   ids: z.array(z.string()),
   nextCursor: z.string().nullable(),
-  emails: z.array(z.object({ id: z.string(), email: z.string() })).default([]),
+  emails: z.array(z.object({
+    id: z.string(),
+    email: z.string(),
+    createdAt: z.iso.datetime().optional().catch(undefined),
+  })).default([]),
   emailLookupUnavailable: z.boolean().default(true),
 });
 const accessSchema = z.object({
@@ -62,12 +67,21 @@ const accessSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 const inactiveSchema = z.object({
+  emails: accountsSchema.shape.emails,
+  emailLookupUnavailable: z.boolean().default(false),
   accounts: z.array(z.object({
-    email: z.string(),
+    id: z.string().optional(),
+    inactiveForDays: z.number().int().min(30).optional(),
+    email: z.string().optional(),
+    status: z.enum(["ACTIVE", "DORMANT"]).optional(),
     lastAccessedAt: z.iso.datetime().nullable(),
   })),
   cutoff: z.iso.datetime(),
   nextCursor: z.string().nullable(),
+});
+const signupDate = new Intl.DateTimeFormat("ko-KR", {
+  dateStyle: "medium",
+  timeZone: "Asia/Seoul",
 });
 const accessTime = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "medium",
@@ -115,12 +129,14 @@ export default async function AppMetricsPage({
 }) {
   const { app, metric } = await params;
   const identityKeyPage = app === "identity" && metric === "key";
-  const selectedApp = identityKeyPage
+  const withdrawalPage = app === "identity" && metric === "withdrawal";
+  const selectedApp = identityKeyPage || withdrawalPage
     ? { name: "Mercury Identity", activity: "" }
     : apps.find((entry) => entry.id === app);
-  const selectedMetric = metrics.find((entry) => entry.id === metric);
+  const selectedMetric = withdrawalPage
+    ? { name: "Mercury 통합 계정 탈퇴" }
+    : metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
-  if (metric === "inactive" && app !== "household-budget") notFound();
   const admin = await requireAdmin();
   const { after, date } = await searchParams;
   const inactive = metric === "inactive"
@@ -171,11 +187,15 @@ export default async function AppMetricsPage({
             >
               계정 조회 API 키
             </Link>
+            <Link href="/admin/apps/identity/withdrawal" className={withdrawalPage ? "active" : undefined}
+              aria-current={withdrawalPage ? "page" : undefined}>
+              Mercury 통합 계정 탈퇴
+            </Link>
           </section>
           {apps.map((entry) => (
             <section key={entry.id}>
               <p>{entry.name}</p>
-              {metrics.filter((item) => item.id !== "inactive" || entry.id === "household-budget").map((item) => {
+              {metrics.map((item) => {
                 const active = entry.id === app && item.id === metric;
                 return (
                   <Link
@@ -222,6 +242,8 @@ export default async function AppMetricsPage({
               secretKey="MERCURY_CURATION_IDENTITY_LOOKUP_API_KEY"
             />
           </div>
+        ) : withdrawalPage ? (
+          <p className={styles.metrics}>통합 계정 탈퇴는 Identity의 탈퇴 처리 API가 연결되면 사용할 수 있습니다.</p>
         ) : metric === "key" ? (
           <div className={styles.metrics}>
             <IssueKey app={app} secretName={`${app}-monitoring`} />
@@ -277,16 +299,23 @@ export default async function AppMetricsPage({
           </section>
         ) : inactive?.metrics ? (
           <section className={styles.metrics}>
-            <p>기준 시각 {accessTime.format(new Date(inactive.metrics.cutoff))} (KST). 접속 기록이 없는 계정은 통합 계정 연결일을 기준으로 집계합니다.</p>
+            <p>기준 시각 {accessTime.format(new Date(inactive.metrics.cutoff))} (KST). {app === "poo-diary"
+              ? "실제 접속 기록이 있는 계정을 집계합니다."
+              : "접속 기록이 없는 계정은 통합 계정 연결일을 기준으로 집계합니다."}</p>
+            {inactive.metrics.emailLookupUnavailable && <p role="status">Identity에서 이메일을 불러오지 못했습니다.</p>}
             {inactive.metrics.accounts.length ? (
               <table className={styles.table}>
                 <caption>30일 이상 미접속 계정</caption>
-                <thead><tr><th scope="col">이메일</th><th scope="col">마지막 접속 (KST)</th></tr></thead>
+                <thead><tr><th scope="col">이메일</th><th scope="col">마지막 접속 (KST)</th><th scope="col">미접속 기간</th><th scope="col">{app === "poo-diary" ? "상태" : "관리"}</th></tr></thead>
                 <tbody>
-                  {inactive.metrics.accounts.map(({ email, lastAccessedAt }, index) => (
-                    <tr key={index}>
-                      <td style={{ overflowWrap: "anywhere" }}>{email}</td>
+                  {inactive.metrics.accounts.map(({ id, email, lastAccessedAt, inactiveForDays, status }) => (
+                    <tr key={id ?? email}>
+                      <td style={{ overflowWrap: "anywhere" }}>{email ?? inactive.metrics?.emails.find((entry) => entry.id === id)?.email ?? "이메일 미확인"}</td>
                       <td>{lastAccessedAt ? accessTime.format(new Date(lastAccessedAt)) : "접속 기록 없음"}</td>
+                      <td>{inactiveForDays === undefined ? "30일 이상" : `${inactiveForDays}일`}</td>
+                      <td>{app === "poo-diary"
+                        ? status === "DORMANT" ? "휴면" : status === "ACTIVE" ? "활성" : "미확인"
+                        : id && email && inactiveForDays !== undefined ? <DeleteInactiveAccount id={id} email={email} /> : "API 업데이트 필요"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -364,7 +393,7 @@ export default async function AppMetricsPage({
                 </Link>
               </>
             ) : (
-              <p>앱에 연결된 Mercury 통합 계정의 Keycloak ID입니다.</p>
+              <p>가입일은 Identity에 통합 계정이 처음 등록된 날짜입니다 (한국 시간).</p>
             )}
             {accounts.metrics.ids.length ? (
               <>
@@ -374,14 +403,19 @@ export default async function AppMetricsPage({
                   </p>
                 )}
                 <ul>
-                  {accounts.metrics.ids.map((id) => (
+                  {accounts.metrics.ids.map((id) => {
+                    const account = accounts.metrics?.emails.find((entry) => entry.id === id);
+                    return (
                     <li key={id} style={{ overflowWrap: "anywhere" }}>
-                      {accounts.metrics?.emails.find((entry) => entry.id === id)
-                        ?.email ?? "이메일 미확인"}
+                      {account?.email ?? "이메일 미확인"}
                       {" · "}
                       <code>{id}</code>
+                      {!activityDate && (
+                        <> · 가입일 {account?.createdAt ? signupDate.format(new Date(account.createdAt)) : "미확인"}</>
+                      )}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </>
             ) : (
