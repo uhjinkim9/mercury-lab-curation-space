@@ -129,13 +129,10 @@ export default async function AppMetricsPage({
 }) {
   const { app, metric } = await params;
   const identityKeyPage = app === "identity" && metric === "key";
-  const withdrawalPage = app === "identity" && metric === "withdrawal";
-  const selectedApp = identityKeyPage || withdrawalPage
+  const selectedApp = identityKeyPage
     ? { name: "Mercury Identity", activity: "" }
     : apps.find((entry) => entry.id === app);
-  const selectedMetric = withdrawalPage
-    ? { name: "Mercury 통합 계정 탈퇴" }
-    : metrics.find((entry) => entry.id === metric);
+  const selectedMetric = metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
   const admin = await requireAdmin();
   const { after, date } = await searchParams;
@@ -186,10 +183,6 @@ export default async function AppMetricsPage({
               aria-current={identityKeyPage ? "page" : undefined}
             >
               계정 조회 API 키
-            </Link>
-            <Link href="/admin/apps/identity/withdrawal" className={withdrawalPage ? "active" : undefined}
-              aria-current={withdrawalPage ? "page" : undefined}>
-              Mercury 통합 계정 탈퇴
             </Link>
           </section>
           {apps.map((entry) => (
@@ -242,8 +235,6 @@ export default async function AppMetricsPage({
               secretKey="MERCURY_CURATION_IDENTITY_LOOKUP_API_KEY"
             />
           </div>
-        ) : withdrawalPage ? (
-          <p className={styles.metrics}>통합 계정 탈퇴는 Identity의 탈퇴 처리 API가 연결되면 사용할 수 있습니다.</p>
         ) : metric === "key" ? (
           <div className={styles.metrics}>
             <IssueKey app={app} secretName={`${app}-monitoring`} />
