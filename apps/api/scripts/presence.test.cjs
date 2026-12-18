@@ -117,9 +117,12 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
     assert.equal(await callback(await retry()), "/admin?presence=account_mismatch");
     assert.equal(row, undefined);
     account = { ...account, email: "admin@example.test", email_verified: false };
-    assert.equal(await callback(await retry()), "/admin?presence=account_mismatch");
+    assert.equal(await callback(await retry()), "/admin?presence=email_unverified");
     assert.equal(row, undefined);
-    account = { ...account, email_verified: true };
+    account = { sub: "test-sub" };
+    assert.equal(await callback(await retry()), "/admin?presence=userinfo_claims_missing");
+    assert.equal(row, undefined);
+    account = { ...account, email: "admin@example.test", email_verified: true };
     const logs = t.mock.method(console, "warn", () => {});
     process.env.PRESENCE_OIDC_DIAGNOSTICS = "false";
     await retry();

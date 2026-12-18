@@ -230,7 +230,7 @@ export default async function AppMetricsPage({
           </div>
         </header>
         {presencePage && (
-          <div className={styles.metrics}><PresenceWidget accountMismatch={presence === "account_mismatch"} connectionError={presence === "failed" || presence === "unavailable"} /></div>
+          <div className={styles.metrics}><PresenceWidget failure={typeof presence === "string" ? presence : undefined} /></div>
         )}
         {identityKeyPage ? (
           <div className={styles.metrics}>

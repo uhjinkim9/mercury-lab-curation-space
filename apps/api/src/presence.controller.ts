@@ -33,7 +33,16 @@ type Failure =
     | "token_store_failed"
     | "callback_session_missing"
     | "redirect_uri_mismatch"
-    | "account_mismatch";
+    | "account_mismatch"
+    | "email_unverified"
+    | "userinfo_failed"
+    | "userinfo_claims_missing";
+
+class AccountVerificationError extends Error {
+    constructor(readonly reason: "email_unverified" | "userinfo_failed" | "userinfo_claims_missing") {
+        super(reason);
+    }
+}
 const keycloakError = (value: unknown) =>
     [
         "access_denied",
@@ -88,10 +97,12 @@ export class PresenceController {
             headers: { Authorization: "Bearer " + token },
             redirect: "error", signal: AbortSignal.timeout(5000),
         });
-        if (!response.ok) return null;
+        if (!response.ok) throw new AccountVerificationError("userinfo_failed");
         const data = await response.json() as { sub?: unknown; email?: unknown; email_verified?: unknown };
-        if (data?.email_verified !== true || typeof data.sub !== "string" || !data.sub.trim() ||
-            typeof data.email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(data.email.trim())) return null;
+        if (typeof data?.sub !== "string" || !data.sub.trim() ||
+            typeof data.email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(data.email.trim()) ||
+            typeof data.email_verified !== "boolean") throw new AccountVerificationError("userinfo_claims_missing");
+        if (!data.email_verified) throw new AccountVerificationError("email_unverified");
         return { sub: data.sub, email: data.email.trim().toLowerCase() };
     }
 
@@ -310,8 +321,13 @@ export class PresenceController {
                         return "token_exchange_failed";
                     }
                     stage = "account_verification";
-                    const account = await this.verifiedAccount(tokens.access_token).catch(() => null);
-                    if (!account || pending.owner !== this.owner(session, account.email)) return "account_mismatch";
+                    let account: Awaited<ReturnType<PresenceController["verifiedAccount"]>>;
+                    try {
+                        account = await this.verifiedAccount(tokens.access_token);
+                    } catch (error) {
+                        return error instanceof AccountVerificationError ? error.reason : "userinfo_failed";
+                    }
+                    if (pending.owner !== this.owner(session, account.email)) return "account_mismatch";
                     tokens = { ...tokens, owner: pending.owner, sub: account.sub, maskedEmail: account.email[0] + "***@***" };
                     stage = "encrypted_token_store";
                     await manager.query(
@@ -322,9 +338,10 @@ export class PresenceController {
                     );
                 },
             );
-            if (failure === "account_mismatch") {
+            if (failure === "account_mismatch" || failure === "email_unverified" ||
+                failure === "userinfo_claims_missing" || failure === "userinfo_failed") {
                 if (process.env.PRESENCE_OIDC_DIAGNOSTICS === "true") console.warn("Presence OIDC failure", { stage, code: failure });
-                return response.redirect(303, back + "?presence=account_mismatch");
+                return response.redirect(303, back + "?presence=" + failure);
             }
             if (failure) return fail(failure);
             stage = "dashboard_redirect";
