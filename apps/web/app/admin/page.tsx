@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+import AppMetricsPage from "./apps/[app]/[metric]/page";
 
-export default function AdminPage() {
-  redirect("/admin/apps/poo-diary/activity");
+export default function AdminPage({ searchParams }: {
+  searchParams: Promise<{ presence?: string | string[] }>;
+}) {
+  return <AppMetricsPage params={Promise.resolve({ app: "identity", metric: "presence" })} searchParams={searchParams} />;
 }

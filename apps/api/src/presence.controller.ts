@@ -7,7 +7,7 @@ import { AuthService } from "./auth/auth.service";
 
 type Tokens = { access_token: string; refresh_token?: string };
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
-const back = "/admin/apps/poo-diary/activity";
+const back = "/admin";
 
 @Controller("admin/presence")
 export class PresenceController {
@@ -148,7 +148,7 @@ export class PresenceController {
         if (response.status === 403) return { status: "forbidden" };
         if (!response.ok) return { status: "unavailable" };
         const data = await response.json() as { activeUsers: number; byService: { serviceCode: string; activeUsers: number; timeZones: Record<string, number> }[] };
-        return { status: "ready", activeUsers: data.activeUsers, byService: data.byService.map(({serviceCode, activeUsers, timeZones}) => ({serviceCode, activeUsers, timeZones})) };
+        return { status: "ready", refreshedAt: new Date().toISOString(), activeUsers: data.activeUsers, byService: data.byService.map(({serviceCode, activeUsers, timeZones}) => ({serviceCode, activeUsers, timeZones})) };
       } catch { return { status: "unavailable" }; }
     });
   }

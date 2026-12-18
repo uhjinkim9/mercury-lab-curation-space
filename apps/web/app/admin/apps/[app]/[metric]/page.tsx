@@ -131,10 +131,11 @@ export default async function AppMetricsPage({
 }) {
   const { app, metric } = await params;
   const identityKeyPage = app === "identity" && metric === "key";
-  const selectedApp = identityKeyPage
+  const presencePage = app === "identity" && metric === "presence";
+  const selectedApp = identityKeyPage || presencePage
     ? { name: "Mercury Identity", activity: "" }
     : apps.find((entry) => entry.id === app);
-  const selectedMetric = metrics.find((entry) => entry.id === metric);
+  const selectedMetric = presencePage ? { name: "관리자 대시보드" } : metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
   const admin = await requireAdmin();
   const { after, date, presence } = await searchParams;
@@ -179,6 +180,8 @@ export default async function AppMetricsPage({
         >
           <section>
             <p>Mercury Identity</p>
+            <Link href="/admin" className={presencePage ? "active" : undefined}
+              aria-current={presencePage ? "page" : undefined}>Mercury 사용자 활동</Link>
             <Link
               href="/admin/apps/identity/key"
               className={identityKeyPage ? "active" : undefined}
@@ -226,7 +229,7 @@ export default async function AppMetricsPage({
             </form>
           </div>
         </header>
-        {app === "poo-diary" && metric === "activity" && (
+        {presencePage && (
           <div className={styles.metrics}><PresenceWidget connectionError={presence === "failed" || presence === "unavailable"} /></div>
         )}
         {identityKeyPage ? (

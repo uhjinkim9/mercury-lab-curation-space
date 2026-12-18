@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 type Summary = {
   status: string;
   activeUsers?: number;
+  refreshedAt?: string;
   byService?: { serviceCode: string; activeUsers: number; timeZones: Record<string, number> }[];
 };
 
@@ -28,21 +29,29 @@ export default function PresenceWidget({ connectionError }: { connectionError: b
   }, []);
 
   return (
-    <section>
-      <h2>Mercury 사용자 활동 · 최근 5분</h2>
+    <section style={{ background: "white", padding: "1.25rem", border: "1px solid #ccd4d7", borderRadius: "8px" }}>
+      <h2>Mercury 사용자 활동</h2>
+      {["disconnected", "unavailable"].includes(summary.status) && (
+        <p>통합 계정 기준 최근 활동 사용자와 시간대 분포를 확인합니다.</p>
+      )}
       {connectionError && <p role="status">Mercury 연결을 완료하지 못했습니다. 다시 연결해 주세요.</p>}
       {summary.status === "forbidden" && <p role="status">Mercury 관리자 권한이 필요합니다.</p>}
       {summary.status === "unavailable" && <p role="status">활동 집계를 불러오지 못했습니다.</p>}
       {summary.status === "loading" && <p>연결 상태 확인 중…</p>}
       {summary.status === "ready" && (
         <>
-          <p>전체 활성 사용자 {summary.activeUsers}명</p>
+          <p>최근 5분 전체 활성 사용자 <strong>{summary.activeUsers}명</strong></p>
+          <h3>앱별 활성 사용자 및 시간대 분포</h3>
+          {summary.byService?.length === 0 && <p>최근 5분간 활동이 없습니다.</p>}
           <ul>{summary.byService?.map((app) => (
             <li key={app.serviceCode}>
               {app.serviceCode} · {app.activeUsers}명
               <ul>{Object.entries(app.timeZones).map(([zone, count]) => <li key={zone}>{zone} · {count}명</li>)}</ul>
             </li>
           ))}</ul>
+          {summary.refreshedAt && <p>마지막 갱신 <time dateTime={summary.refreshedAt}>
+            {new Date(summary.refreshedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} (KST)
+          </time></p>}
         </>
       )}
       {["ready", "forbidden", "unavailable"].includes(summary.status) && (
