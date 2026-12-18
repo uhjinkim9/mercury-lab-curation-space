@@ -207,7 +207,7 @@ export class PresenceController {
         url.search = new URLSearchParams({
             client_id: "curation-web",
             response_type: "code",
-            scope: "openid profile email roles",
+            scope: "openid profile email",
             redirect_uri: redirect,
             state,
             code_challenge: hash(verifier),
