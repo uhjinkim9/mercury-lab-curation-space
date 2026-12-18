@@ -76,7 +76,7 @@ export class PresenceController {
       httpOnly: true, secure: process.env.NODE_ENV === "production",
       sameSite: "lax", path: "/api/admin/presence/callback", maxAge: 600_000,
     });
-    url.search = new URLSearchParams({ client_id: "curation-web", response_type: "code", scope: "openid",
+    url.search = new URLSearchParams({ client_id: "curation-web", response_type: "code", scope: "openid profile email roles",
       redirect_uri: redirect, state, code_challenge: hash(verifier), code_challenge_method: "S256" }).toString();
     return response.redirect(303, url.href);
   }
@@ -145,7 +145,20 @@ export class PresenceController {
           response = await get(tokens.access_token);
           if (response.status === 401) return reset();
         }
-        if (response.status === 403) return { status: "forbidden" };
+        if (response.status === 403) {
+          if (process.env.PRESENCE_ROLE_DIAGNOSTICS === "true") {
+            try {
+              const claims = JSON.parse(Buffer.from(tokens.access_token.split(".")[1], "base64url").toString());
+              console.warn("Presence Identity 403", JSON.stringify({
+                subHash: typeof claims.sub === "string" ? hash(claims.sub) : undefined,
+                azp: claims.azp, aud: claims.aud,
+                realm_access: { roles: claims.realm_access?.roles ?? [] },
+                exp: claims.exp,
+              }));
+            } catch { console.warn("Presence Identity 403: claims unavailable"); }
+          }
+          return { status: "forbidden" };
+        }
         if (!response.ok) return { status: "unavailable" };
         const data = await response.json() as { activeUsers: number; byService: { serviceCode: string; activeUsers: number; timeZones: Record<string, number> }[] };
         return { status: "ready", refreshedAt: new Date().toISOString(), activeUsers: data.activeUsers, byService: data.byService.map(({serviceCode, activeUsers, timeZones}) => ({serviceCode, activeUsers, timeZones})) };
