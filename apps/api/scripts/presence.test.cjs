@@ -65,7 +65,7 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
     };
     const location = new URL(await controller.connect(request, response));
     assert.equal(location.searchParams.get("code_challenge_method"), "S256");
-    assert.equal(location.searchParams.get("scope"), "openid profile email");
+    assert.equal(location.searchParams.get("scope"), "openid");
     let status = 403;
     let exchanges = 0;
     let exchangeFails = false;
