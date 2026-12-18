@@ -179,6 +179,7 @@ export const entities = [
       state: { type: String },
       verifier: { type: String },
       redirectUri: { name: "redirect_uri", type: String },
+      owner: { type: String, nullable: true },
       expiresAt: { name: "expires_at", type: "timestamptz" },
     },
   }),

@@ -19,6 +19,7 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
                     state: args[1],
                     verifier: args[2],
                     redirect_uri: args[3],
+                    owner: args[4],
                 };
             if (sql.startsWith("SELECT verifier"))
                 return pending ? [pending] : [];
@@ -32,9 +33,9 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
                 return [{}];
             }
             if (sql.startsWith("INSERT INTO presence_connections"))
-                row = {tokens: args[1]};
+                row = {session: args[0], tokens: args[1]};
             if (sql.startsWith("UPDATE")) row.tokens = args.at(-1);
-            if (sql.startsWith("SELECT")) return row ? [row] : [];
+            if (sql.startsWith("SELECT")) return row?.session === args[0] ? [row] : [];
             if (
                 sql.startsWith(
                     "DELETE FROM presence_connections WHERE session_id",
@@ -46,8 +47,9 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
             return run(this);
         },
     };
+    let admin = {id: "test", email: "admin@example.test"};
     const controller = new PresenceController(
-        {getAdmin: async () => ({id: "test"})},
+        {getAdmin: async () => admin},
         db,
     );
     const request = {
@@ -66,10 +68,14 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
     const location = new URL(await controller.connect(request, response));
     assert.equal(location.searchParams.get("code_challenge_method"), "S256");
     assert.equal(location.searchParams.get("scope"), "openid");
+    assert.equal(location.searchParams.get("prompt"), "login");
+    assert.equal(location.searchParams.get("login_hint"), "admin@example.test");
     let status = 403;
     let exchanges = 0;
     let exchangeFails = false;
+    let account = { sub: "test-sub", email: " ADMIN@example.test ", email_verified: true };
     t.mock.method(globalThis, "fetch", async (url) => {
+        if (String(url).endsWith("/userinfo")) return Response.json(account);
         if (String(url).endsWith("/token")) {
             if (exchangeFails) return Response.json({}, {status: 400});
             exchanges++;
@@ -90,7 +96,10 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
         "code",
     );
     assert.ok(!row.tokens.includes("test-token"));
-    assert.deepEqual(await controller.summary(request), {status: "forbidden"});
+    admin = {id: "other", email: "other@example.test"};
+    assert.deepEqual(await controller.summary(request), {status: "disconnected"});
+    admin = {id: "test", email: "admin@example.test"};
+    assert.deepEqual(await controller.summary(request), {status: "forbidden", maskedEmail: "a***@***"});
     status = 401;
     assert.equal((await controller.summary(request)).activeUsers, 2);
     assert.equal(exchanges, 2);
@@ -104,6 +113,13 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
         );
     const callback = (state) =>
         controller.callback(request, response, state, "code");
+    account = { ...account, email: "other@example.test" };
+    assert.equal(await callback(await retry()), "/admin?presence=account_mismatch");
+    assert.equal(row, undefined);
+    account = { ...account, email: "admin@example.test", email_verified: false };
+    assert.equal(await callback(await retry()), "/admin?presence=account_mismatch");
+    assert.equal(row, undefined);
+    account = { ...account, email_verified: true };
     const logs = t.mock.method(console, "warn", () => {});
     process.env.PRESENCE_OIDC_DIAGNOSTICS = "false";
     await retry();

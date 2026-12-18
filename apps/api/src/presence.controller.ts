@@ -22,7 +22,7 @@ import type {Request, Response} from "express";
 import {DataSource} from "typeorm";
 import {AuthService} from "./auth/auth.service";
 
-type Tokens = {access_token: string; refresh_token?: string};
+type Tokens = {access_token: string; refresh_token?: string; owner?: string; sub?: string; maskedEmail?: string};
 const hash = (value: string) =>
     createHash("sha256").update(value).digest("base64url");
 const back = "/admin";
@@ -32,7 +32,8 @@ type Failure =
     | "token_exchange_failed"
     | "token_store_failed"
     | "callback_session_missing"
-    | "redirect_uri_mismatch";
+    | "redirect_uri_mismatch"
+    | "account_mismatch";
 const keycloakError = (value: unknown) =>
     [
         "access_denied",
@@ -63,9 +64,10 @@ export class PresenceController {
     ) {}
 
     private async session(request: Request) {
-        if (!(await this.auth.getAdmin(request)))
+        const admin = await this.auth.getAdmin(request);
+        if (!admin)
             throw new UnauthorizedException();
-        return hash(request.cookies.mercury_admin_session);
+        return hash(JSON.stringify([admin.id, request.cookies.mercury_admin_session]));
     }
 
     private config() {
@@ -75,6 +77,22 @@ export class PresenceController {
             issuer,
             redirect: new URL("/api/admin/presence/callback", origin).href,
         };
+    }
+
+    private owner(session: string, email: string) {
+        return createHmac("sha256", this.key(session)).update(email.trim().toLowerCase()).digest("hex");
+    }
+
+    private async verifiedAccount(token: string) {
+        const response = await fetch(this.config().issuer + "/protocol/openid-connect/userinfo", {
+            headers: { Authorization: "Bearer " + token },
+            redirect: "error", signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) return null;
+        const data = await response.json() as { sub?: unknown; email?: unknown; email_verified?: unknown };
+        if (data?.email_verified !== true || typeof data.sub !== "string" || !data.sub.trim() ||
+            typeof data.email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(data.email.trim())) return null;
+        return { sub: data.sub, email: data.email.trim().toLowerCase() };
     }
 
     private verifyOrigin(request: Request) {
@@ -175,6 +193,8 @@ export class PresenceController {
     async connect(@Req() request: Request, @Res() response: Response) {
         this.verifyOrigin(request);
         const session = await this.session(request);
+        const admin = await this.auth.getAdmin(request);
+        if (!admin) throw new UnauthorizedException();
         const {issuer, redirect} = this.config();
         if (!issuer)
             return this.fail(response, "connect", "authorization_error");
@@ -188,11 +208,12 @@ export class PresenceController {
                 "DELETE FROM presence_connections WHERE expires_at <= now()",
             );
             await this.db.query(
-                `INSERT INTO presence_authorizations (session_id, state, verifier, redirect_uri, expires_at)
-         VALUES ($1,$2,$3,$4,now()+interval '10 minutes')
-         ON CONFLICT (session_id) DO UPDATE SET state=$2, verifier=$3, redirect_uri=$4, expires_at=EXCLUDED.expires_at`,
-                [session, hash(state), verifier, redirect],
+                `INSERT INTO presence_authorizations (session_id, state, verifier, redirect_uri, owner, expires_at)
+         VALUES ($1,$2,$3,$4,$5,now()+interval '10 minutes')
+         ON CONFLICT (session_id) DO UPDATE SET state=$2, verifier=$3, redirect_uri=$4, owner=$5, expires_at=EXCLUDED.expires_at`,
+                [session, hash(state), verifier, redirect, this.owner(session, admin.email)],
             );
+            await this.db.query("DELETE FROM presence_connections WHERE session_id=$1", [session]);
         } catch {
             return this.fail(response, "connect", "token_store_failed");
         }
@@ -208,6 +229,8 @@ export class PresenceController {
             client_id: "curation-web",
             response_type: "code",
             scope: "openid",
+            prompt: "login",
+            login_hint: admin.email,
             redirect_uri: redirect,
             state,
             code_challenge: hash(verifier),
@@ -243,8 +266,8 @@ export class PresenceController {
         });
         if (
             typeof session !== "string" ||
-            (details.adminSessionPresent &&
-                hash(request.cookies.mercury_admin_session) !== session)
+        (details.adminSessionPresent &&
+            await this.session(request).catch(() => null) !== session)
         )
             return fail("callback_session_missing");
         stage = "state_validation";
@@ -257,7 +280,7 @@ export class PresenceController {
                 async (manager): Promise<Failure | undefined> => {
                     stage = "pkce_verifier_lookup";
                     const [pending] = await manager.query(
-                        "SELECT verifier, redirect_uri FROM presence_authorizations WHERE session_id=$1 AND expires_at>now() FOR UPDATE",
+                        "SELECT verifier, redirect_uri, owner FROM presence_authorizations WHERE session_id=$1 AND expires_at>now() FOR UPDATE",
                         [session],
                     );
                     details.verifierPresent = Boolean(pending?.verifier);
@@ -286,6 +309,10 @@ export class PresenceController {
                         }
                         return "token_exchange_failed";
                     }
+                    stage = "account_verification";
+                    const account = await this.verifiedAccount(tokens.access_token).catch(() => null);
+                    if (!account || pending.owner !== this.owner(session, account.email)) return "account_mismatch";
+                    tokens = { ...tokens, owner: pending.owner, sub: account.sub, maskedEmail: account.email[0] + "***@***" };
                     stage = "encrypted_token_store";
                     await manager.query(
                         `INSERT INTO presence_connections (session_id,tokens,expires_at)
@@ -295,6 +322,10 @@ export class PresenceController {
                     );
                 },
             );
+            if (failure === "account_mismatch") {
+                if (process.env.PRESENCE_OIDC_DIAGNOSTICS === "true") console.warn("Presence OIDC failure", { stage, code: failure });
+                return response.redirect(303, back + "?presence=account_mismatch");
+            }
             if (failure) return fail(failure);
             stage = "dashboard_redirect";
             return response.redirect(303, back);
@@ -355,6 +386,8 @@ export class PresenceController {
             };
             try {
                 tokens = this.open(session, row.tokens);
+                const admin = await this.auth.getAdmin(request);
+                if (!admin || !tokens.sub || tokens.owner !== this.owner(session, admin.email)) return reset();
             } catch {
                 return reset();
             }
@@ -367,7 +400,10 @@ export class PresenceController {
                             grant_type: "refresh_token",
                             refresh_token: tokens.refresh_token,
                         });
+                        const account = await this.verifiedAccount(renewed.access_token);
+                        if (!account || account.sub !== tokens.sub || this.owner(session, account.email) !== tokens.owner) return reset();
                         tokens = {
+                            ...tokens,
                             ...renewed,
                             refresh_token:
                                 renewed.refresh_token ?? tokens.refresh_token,
@@ -412,7 +448,7 @@ export class PresenceController {
                             );
                         }
                     }
-                    return {status: "forbidden"};
+                    return {status: "forbidden", maskedEmail: tokens.maskedEmail};
                 }
                 if (!response.ok) return {status: "unavailable"};
                 const data = (await response.json()) as {
@@ -425,6 +461,7 @@ export class PresenceController {
                 };
                 return {
                     status: "ready",
+                    maskedEmail: tokens.maskedEmail,
                     refreshedAt: new Date().toISOString(),
                     activeUsers: data.activeUsers,
                     byService: data.byService.map(
