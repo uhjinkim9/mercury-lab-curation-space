@@ -9,12 +9,19 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
     PRESENCE_OIDC_ISSUER: "https://oidc.example", MERCURY_IDENTITY_API_URL: "https://identity.example",
   });
   let row;
+  let pending;
   const db = { async query(sql, args) {
-    if (sql.startsWith("INSERT")) row = { verifier: args[2] };
-    if (sql.startsWith("WITH")) { const verifier = row.verifier; row.verifier = null; return [{ verifier }]; }
+    if (sql.startsWith("INSERT INTO presence_authorizations")) pending = { state: args[1], verifier: args[2], redirect_uri: args[3] };
+    if (sql.startsWith("SELECT verifier")) return pending ? [pending] : [];
+    if (sql.startsWith("DELETE FROM presence_authorizations WHERE session_id")) {
+      if (args.length > 1 && pending?.state !== args[1]) return [];
+      pending = undefined;
+      return [{}];
+    }
+    if (sql.startsWith("INSERT INTO presence_connections")) row = { tokens: args[1] };
     if (sql.startsWith("UPDATE")) row.tokens = args.at(-1);
     if (sql.startsWith("SELECT")) return row ? [row] : [];
-    if (sql.includes("WHERE session_id") && sql.startsWith("DELETE")) row = undefined;
+    if (sql.startsWith("DELETE FROM presence_connections WHERE session_id")) row = undefined;
   }, transaction(run) { return run(this); } };
   const controller = new PresenceController({ getAdmin: async () => ({ id: "test" }) }, db);
   const request = { cookies: { mercury_admin_session: "session" }, get: () => process.env.WEB_ORIGIN };
@@ -23,8 +30,10 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
   assert.equal(location.searchParams.get("code_challenge_method"), "S256");
   let status = 403;
   let exchanges = 0;
+  let exchangeFails = false;
   t.mock.method(globalThis, "fetch", async (url) => {
     if (String(url).endsWith("/token")) {
+      if (exchangeFails) return Response.json({}, { status: 400 });
       exchanges++;
       if (exchanges === 2) status = 200;
       return Response.json({ access_token: "test-token", refresh_token: "test-refresh" });
@@ -39,4 +48,26 @@ test("presence connects with PKCE, denies missing role, refreshes, and disconnec
   assert.equal(exchanges, 2);
   await controller.disconnect(request);
   assert.deepEqual(await controller.summary(request), { status: "disconnected" });
+  const retry = async () => new URL(await controller.connect(request, response)).searchParams.get("state");
+  const callback = (state) => controller.callback(request, response, state, "code");
+  const logs = t.mock.method(console, "warn", () => {});
+  const expectFailure = async (state, reason) => {
+    assert.equal(await callback(state), "/admin?presence=failed");
+    assert.equal(logs.mock.calls.at(-1).arguments[0], "Presence OIDC callback: " + reason);
+    assert.equal(row, undefined);
+  };
+  await retry();
+  await expectFailure("wrong", "state_invalid");
+  let state = await retry();
+  pending.redirect_uri = "https://wrong.example/callback";
+  await expectFailure(state, "redirect_uri_mismatch");
+  state = await retry();
+  exchangeFails = true;
+  await expectFailure(state, "token_exchange_failed");
+  state = await retry();
+  pending = undefined;
+  await expectFailure(state, "callback_session_missing");
+  exchangeFails = false;
+  assert.equal(await callback(await retry()), "/admin");
+  assert.equal((await controller.summary(request)).status, "ready");
 });

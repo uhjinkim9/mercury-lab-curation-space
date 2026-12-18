@@ -34,7 +34,7 @@ export default function PresenceWidget({ connectionError }: { connectionError: b
       {["disconnected", "unavailable"].includes(summary.status) && (
         <p>통합 계정 기준 최근 활동 사용자와 시간대 분포를 확인합니다.</p>
       )}
-      {connectionError && <p role="status">Mercury 연결을 완료하지 못했습니다. 다시 연결해 주세요.</p>}
+      {connectionError && <p role="status">연결이 만료되었거나 인증을 완료하지 못했습니다. 다시 시도해 주세요.</p>}
       {summary.status === "forbidden" && <p role="status">Mercury 관리자 권한이 필요합니다.</p>}
       {summary.status === "unavailable" && <p role="status">활동 집계를 불러오지 못했습니다.</p>}
       {summary.status === "loading" && <p>연결 상태 확인 중…</p>}

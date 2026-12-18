@@ -8,6 +8,8 @@ import { AuthService } from "./auth/auth.service";
 type Tokens = { access_token: string; refresh_token?: string };
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
 const back = "/admin";
+type Failure = "authorization_error" | "state_invalid" | "token_exchange_failed" |
+  "token_store_failed" | "callback_session_missing" | "redirect_uri_mismatch";
 
 @Controller("admin/presence")
 export class PresenceController {
@@ -26,6 +28,11 @@ export class PresenceController {
 
   private verifyOrigin(request: Request) {
     if (request.get("origin") !== new URL(this.config().redirect).origin) throw new ForbiddenException();
+  }
+
+  private fail(response: Response, stage: "connect" | "callback", code: Failure) {
+    console.warn(`Presence OIDC ${stage}: ${code}`);
+    return response.redirect(303, back + "?presence=failed");
   }
 
   private key(session: string) {
@@ -61,16 +68,21 @@ export class PresenceController {
     this.verifyOrigin(request);
     const session = await this.session(request);
     const { issuer, redirect } = this.config();
-    if (!issuer) return response.redirect(303, back + "?presence=unavailable");
+    if (!issuer) return this.fail(response, "connect", "authorization_error");
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(32).toString("base64url");
-    await this.db.query("DELETE FROM presence_connections WHERE expires_at <= now()");
-    await this.db.query(
-      `INSERT INTO presence_connections (session_id, state, verifier, expires_at)
-       VALUES ($1,$2,$3,now()+interval '10 minutes')
-       ON CONFLICT (session_id) DO UPDATE SET state=$2, verifier=$3, expires_at=EXCLUDED.expires_at, tokens=NULL`,
-      [session, hash(state), verifier],
-    );
+    try {
+      await this.db.query("DELETE FROM presence_authorizations WHERE expires_at <= now()");
+      await this.db.query("DELETE FROM presence_connections WHERE expires_at <= now()");
+      await this.db.query(
+        `INSERT INTO presence_authorizations (session_id, state, verifier, redirect_uri, expires_at)
+         VALUES ($1,$2,$3,$4,now()+interval '10 minutes')
+         ON CONFLICT (session_id) DO UPDATE SET state=$2, verifier=$3, redirect_uri=$4, expires_at=EXCLUDED.expires_at`,
+        [session, hash(state), verifier, redirect],
+      );
+    } catch {
+      return this.fail(response, "connect", "token_store_failed");
+    }
     const url = new URL(issuer + "/protocol/openid-connect/auth");
     response.cookie("mercury_presence_callback", session, {
       httpOnly: true, secure: process.env.NODE_ENV === "production",
@@ -83,27 +95,36 @@ export class PresenceController {
 
   @Get("callback")
   @Header("Cache-Control", "no-store")
-  async callback(@Req() request: Request, @Res() response: Response, @Query("state") state: unknown, @Query("code") code: unknown) {
+  async callback(@Req() request: Request, @Res() response: Response, @Query("state") state: unknown, @Query("code") code: unknown, @Query("error") error?: unknown) {
     const session = request.cookies?.mercury_presence_callback;
     response.clearCookie("mercury_presence_callback", { path: "/api/admin/presence/callback" });
-    if (typeof session !== "string" || typeof state !== "string" || typeof code !== "string") return response.redirect(303, back + "?presence=failed");
-    const [pending] = await this.db.query(
-      `WITH pending AS (
-         SELECT verifier FROM presence_connections WHERE session_id=$1 AND state=$2 AND expires_at>now() FOR UPDATE
-       ), consumed AS (
-         UPDATE presence_connections SET verifier=NULL WHERE session_id=$1 AND EXISTS (SELECT 1 FROM pending)
-         RETURNING session_id
-       ) SELECT verifier FROM pending, consumed`, [session, hash(state)],
-    );
-    if (!pending?.verifier) return response.redirect(303, back + "?presence=failed");
+    if (typeof session !== "string") return this.fail(response, "callback", "callback_session_missing");
+    if (error !== undefined || typeof code !== "string") return this.fail(response, "callback", "authorization_error");
+    if (typeof state !== "string") return this.fail(response, "callback", "state_invalid");
     try {
-      const tokens = await this.exchange({ grant_type: "authorization_code", code,
-        code_verifier: pending.verifier, redirect_uri: this.config().redirect });
-      await this.db.query("UPDATE presence_connections SET tokens=$3,state=NULL,expires_at=now()+interval '12 hours' WHERE session_id=$1 AND state=$2",
-        [session, hash(state), this.seal(session, tokens)]);
+      const failure = await this.db.transaction(async (manager): Promise<Failure | undefined> => {
+        const [pending] = await manager.query(
+          "SELECT verifier, redirect_uri FROM presence_authorizations WHERE session_id=$1 AND expires_at>now() FOR UPDATE", [session]);
+        if (!pending) return "callback_session_missing";
+        const [matched] = await manager.query(
+          "DELETE FROM presence_authorizations WHERE session_id=$1 AND state=$2 RETURNING session_id", [session, hash(state)]);
+        if (!matched) return "state_invalid";
+        if (pending.redirect_uri !== this.config().redirect) return "redirect_uri_mismatch";
+        let tokens: Tokens;
+        try {
+          tokens = await this.exchange({ grant_type: "authorization_code", code,
+            code_verifier: pending.verifier, redirect_uri: pending.redirect_uri });
+        } catch { return "token_exchange_failed"; }
+        await manager.query(
+          `INSERT INTO presence_connections (session_id,tokens,expires_at)
+           VALUES ($1,$2,now()+interval '12 hours')
+           ON CONFLICT (session_id) DO UPDATE SET tokens=$2,expires_at=EXCLUDED.expires_at`,
+          [session, this.seal(session, tokens)]);
+      });
+      if (failure) return this.fail(response, "callback", failure);
       return response.redirect(303, back);
     } catch {
-      return response.redirect(303, back + "?presence=failed");
+      return this.fail(response, "callback", "token_store_failed");
     }
   }
 
@@ -111,7 +132,11 @@ export class PresenceController {
   @Header("Cache-Control", "no-store")
   async disconnect(@Req() request: Request) {
     this.verifyOrigin(request);
-    await this.db.query("DELETE FROM presence_connections WHERE session_id=$1", [await this.session(request)]);
+    const session = await this.session(request);
+    await this.db.transaction(async (manager) => {
+      await manager.query("DELETE FROM presence_authorizations WHERE session_id=$1", [session]);
+      await manager.query("DELETE FROM presence_connections WHERE session_id=$1", [session]);
+    });
     return { status: "disconnected" };
   }
 
