@@ -7,6 +7,7 @@ import { BlogController } from "./blog/blog.controller";
 import { MediaController } from "./media/media.controller";
 import { HealthController } from "./health.controller";
 import { MonitoringController } from "./monitoring.controller";
+import { PresenceController } from "./presence.controller";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required.");
@@ -35,6 +36,7 @@ if (!databaseUrl) throw new Error("DATABASE_URL is required.");
     MediaController,
     HealthController,
     MonitoringController,
+    PresenceController,
   ],
   providers: [AuthService],
 })

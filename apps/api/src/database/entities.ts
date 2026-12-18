@@ -171,6 +171,17 @@ export const MonitoringAppKey = new EntitySchema({
 });
 
 export const entities = [
+  new EntitySchema({
+    name: "PresenceConnection",
+    tableName: "presence_connections",
+    columns: {
+      sessionId: { name: "session_id", type: String, primary: true },
+      state: { type: String, nullable: true },
+      verifier: { type: String, nullable: true },
+      tokens: { type: "text", nullable: true },
+      expiresAt: { name: "expires_at", type: "timestamptz" },
+    },
+  }),
   MonitoringAppKey,
   AdminUser,
   AdminSession,

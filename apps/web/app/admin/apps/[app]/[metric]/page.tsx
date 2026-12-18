@@ -6,6 +6,7 @@ import { z } from "zod";
 import styles from "./monitoring.module.css";
 import { requireAdmin } from "@/app/lib/admin-auth";
 import IssueKey from "./issue-key";
+import PresenceWidget from "./presence-widget";
 import DeleteInactiveAccount from "./delete-inactive-account";
 
 export const metadata: Metadata = {
@@ -124,6 +125,7 @@ export default async function AppMetricsPage({
   params: Promise<{ app: string; metric: string }>;
   searchParams: Promise<{
     after?: string | string[];
+    presence?: string | string[];
     date?: string | string[];
   }>;
 }) {
@@ -135,7 +137,7 @@ export default async function AppMetricsPage({
   const selectedMetric = metrics.find((entry) => entry.id === metric);
   if (!selectedApp || !selectedMetric) notFound();
   const admin = await requireAdmin();
-  const { after, date } = await searchParams;
+  const { after, date, presence } = await searchParams;
   const inactive = metric === "inactive"
     ? await loadMetrics(app, metric, inactiveSchema, {
         after: typeof after === "string" ? after : undefined,
@@ -224,6 +226,9 @@ export default async function AppMetricsPage({
             </form>
           </div>
         </header>
+        {app === "poo-diary" && metric === "activity" && (
+          <div className={styles.metrics}><PresenceWidget connectionError={presence === "failed" || presence === "unavailable"} /></div>
+        )}
         {identityKeyPage ? (
           <div className={styles.metrics}>
             <p>
